@@ -5,7 +5,7 @@ from service import BusinessError, transaction
 
 
 def _settle(path, original, fetch):
-    if original.receipt is not None:
+    if original.receipt is not None and original.receipt.get('status') == 'confirmed':
         return original
     try:
         reply = fetch()
@@ -27,6 +27,8 @@ def submit_stop(path, playback, rehearsal_id, fade_id, stop_id):
         previous = get_stop_record(db, stop_id)
         if previous is None and get_issued_fade(db, rehearsal_id, fade_id) is None:
             raise BusinessError(404, 'FADE_NOT_FOUND', 'No issued fade in this rehearsal')
+        if previous is not None and (previous.rehearsal_id, previous.fade_id) != (rehearsal_id, fade_id):
+            raise BusinessError(409, 'STOP_CONFLICT', 'Stop id is bound to a different request')
         original = register_stop(db, rehearsal_id, fade_id, stop_id)
     return _settle(path, original, lambda: playback.send_stop(rehearsal_id, fade_id, stop_id))
 

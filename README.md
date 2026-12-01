@@ -8,6 +8,8 @@
 
 ```sh
 python3 -B check_project.py
+python3 -B check_pause_pair.py baseline
+python3 -B check_pause_pair.py feature
 python3 -B -m tests.test_processes --demo
 ```
 
@@ -35,6 +37,8 @@ POST 发送 UTF-8 JSON 对象，GET 使用下表所列查询参数。标识为�
 | `POST /issue` | `rehearsal_id`, `preview_id`, `fade_id` | 具名签发材料及 `status`。同号同校样重送原材料，换校样返回 409。 |
 | `POST /stop` | `rehearsal_id`, `fade_id`, `stop_id` | 已核实原停单或待查。复投原参数可续办或复领，换参返回 409。目标已有停单时用原号续办。 |
 | `GET /stop` | `stop_id` | 查询已登记原单及台端首执。待查时此次查询只核回台端事实。 |
+| `POST /pause-pair` | `rehearsal_id`, `pause_id`, `fade_ids` | 两拍联停。台端受理后固两条分项，详 PAUSE_PAIR.md。重投原请求复领。 |
+| `GET /pause-pair` | `pause_id` | 按号核回联停首执；不首次受理。 |
 
 开场和签发确认后分别返回 `status: open` 和 `status: issued`；无法确认交付时返回 202 和 `status: pending`，可原参重送。停单在首次投递前存入控台。台端失答或尚未接纳目标时，控台返回 202 和原单身份；待交付完成可复投原停单。确认返回 200，含 `status: confirmed`、`stop_id`、`rehearsal_id`、`fade_id`、原 `beat` 与该淡变实际冻结的 `contribution`。复领保持首执和实播条数。
 
@@ -49,7 +53,7 @@ POST 发送 UTF-8 JSON 对象，GET 使用下表所列查询参数。标识为�
 | `POST /close` | `rehearsal_id`, `close_id` | 固定 `opening` 和 `timeline`。同号同场复领原件，同号换场返回 409。 |
 | `GET /read` | `close_id` | 领取原闭场快照。可给已出拍补记，再用新闭场号结册。 |
 
-控台经台端的 `POST /opening` 交付开场配置，经 `POST /issue` 交付含 `rehearsal_id`、`fade_id`、`preview_id` 和 `curve` 的原签发。两个接口回传原接受材料。台端 `POST /stop` 办理原请求，`GET /stop?stop_id=…` 读取台端原首执。实播和停淡在台端各自使用同一个写事务边界。办停时读取首个未出拍，按签发计划计算目标在该拍的贡献并与首执一同保存。此后即使原签发再次到达，该目标也始终使用冻结值。其他淡变和台端手调继续按实际拍生效。
+控台经台端的 `POST /opening` 交付开场配置，经 `POST /issue` 交付含 `rehearsal_id`、`fade_id`、`preview_id` 和 `curve` 的原签发。两个接口回传原接受材料。台端 `POST /stop` 办理原请求，`GET /stop?stop_id=…` 读取台端原首执。控台经台端的 `POST /pause-pair` 申请联停，`GET /pause-pair?pause_id=…` 按号核回。实播和停淡在台端各自使用同一个写事务边界。办停时读取首个未出拍，按签发计划计算目标在该拍的贡献并与首执一同保存。此后即使原签发再次到达，该目标也始终使用冻结值。其他淡变和台端手调继续按实际拍生效。
 
 请求错误返回 JSON `error` 和 `message`。非法字段、节目清单、倒置校样或倒置摘录返回 400。未知配置、错场校样或目标、未实播标记及未知闭场号返回 404。冲突的原号、跳拍、倒拍、重复拍和缺少任一实播拍的摘录返回 409。取值仅接受整数拍和整数刻度，写入的整数须适合 SQLite 有符号 64 位整数范围。
 

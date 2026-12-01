@@ -1,6 +1,6 @@
 import argparse
 
-from planning import issue, preview, receipts
+from planning import issue, pair, preview, receipts
 from planning.curve import LinearFade
 from planning.delivery import PlaybackClient, PlaybackUnavailable
 from planning.stop import query_stop, submit_stop
@@ -23,7 +23,7 @@ class ControlHandler(JsonHandler):
     def _post(self, route, body):
         path = self.server.db_path
         playback = self.server.playback
-        if route not in ('/seed', '/config', '/open', '/preview', '/issue', '/stop'):
+        if route not in ('/seed', '/config', '/open', '/preview', '/issue', '/stop', '/pause-pair'):
             return unknown_route()
         rehearsal_id = text(body.get('rehearsal_id'), 'rehearsal_id')
         if route == '/stop':
@@ -31,7 +31,13 @@ class ControlHandler(JsonHandler):
                 path, playback, rehearsal_id, text(body.get('fade_id'), 'fade_id'),
                 text(body.get('stop_id'), 'stop_id'),
             )
-            return (202 if record.receipt is None else 200), record.to_wire()
+            return (200 if record.confirmed() else 202), record.to_wire()
+        if route == '/pause-pair':
+            record = pair.submit_pair(
+                path, playback, rehearsal_id, text(body.get('pause_id'), 'pause_id'),
+                pair_request_fade_ids(body.get('fade_ids')),
+            )
+            return (200 if record.settled() else 202), record.to_wire()
         if route == '/open':
             with transaction(path, write=True) as db:
                 opening = open_rehearsal(db, config.RehearsalConfig.from_wire(body))
@@ -59,7 +65,10 @@ class ControlHandler(JsonHandler):
         path = self.server.db_path
         if route == '/stop':
             record = query_stop(path, self.server.playback, text(query.get('stop_id'), 'stop_id'))
-            return (202 if record.receipt is None else 200), record.to_wire()
+            return (200 if record.confirmed() else 202), record.to_wire()
+        if route == '/pause-pair':
+            record = pair.query_pair(path, self.server.playback, text(query.get('pause_id'), 'pause_id'))
+            return (200 if record.settled() else 202), record.to_wire()
         if route not in ('/config', '/preview'):
             return unknown_route()
         rehearsal_id = text(query.get('rehearsal_id'), 'rehearsal_id')
@@ -93,9 +102,21 @@ class ControlServer(LocalServer):
         self.playback = playback
 
 
+def pair_request_fade_ids(raw):
+    if not isinstance(raw, list) or len(raw) != 2:
+        raise BusinessError(400, 'INVALID_INPUT', 'fade_ids must be two fade ids')
+    first, second = (text(item, 'fade_id') for item in raw)
+    if first == second:
+        raise BusinessError(400, 'INVALID_INPUT', 'fade_ids must be two different fades')
+    return (first, second)
+
+
 def serve_control(db_path, playback_url, port=0):
     playback = PlaybackClient(playback_url)
-    initialize_database(db_path, config.SCHEMA, preview.SCHEMA, issue.SCHEMA, receipts.SCHEMA)
+    initialize_database(
+        db_path, config.SCHEMA, preview.SCHEMA, issue.SCHEMA, receipts.SCHEMA,
+        pair.SCHEMA,
+    )
     return ControlServer(port, db_path, playback)
 
 

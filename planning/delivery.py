@@ -57,6 +57,20 @@ class PlaybackClient:
             'rehearsal_id': rehearsal_id, 'fade_id': fade_id, 'stop_id': stop_id,
         })
 
+    def send_pair(self, rehearsal_id, pause_id, fade_ids):
+        return self._request('/pause-pair', {
+            'rehearsal_id': rehearsal_id, 'pause_id': pause_id, 'fade_ids': list(fade_ids),
+        })
+
+    def find_pair(self, pause_id):
+        query = urlencode({'pause_id': pause_id})
+        try:
+            return self._request('/pause-pair?' + query)
+        except BusinessError as exc:
+            if exc.code == 'PAUSE_NOT_FOUND':
+                return None
+            raise
+
     def find_stop(self, stop_id):
         query = urlencode({'stop_id': stop_id})
         try:

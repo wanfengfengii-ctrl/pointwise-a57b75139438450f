@@ -5,7 +5,7 @@ from desk.adjustment import adjust
 from desk.listenback import excerpt_frames
 from desk.markers import mark_frame
 from planning.issue import IssuedFade
-from play import admission, holds, levels, output
+from play import admission, holds, levels, output, pair
 from review import close
 from review.readback import read_review
 from service import (
@@ -23,7 +23,9 @@ class PlaybackHandler(JsonHandler):
         self.dispatch(self._get, post=False)
 
     def _post(self, route, body):
-        if route not in ('/opening', '/issue', '/stop', '/tick', '/adjust', '/mark', '/close'):
+        if route not in (
+            '/opening', '/issue', '/stop', '/pause-pair', '/tick', '/adjust', '/mark', '/close',
+        ):
             return unknown_route()
         rehearsal_id = text(body.get('rehearsal_id'), 'rehearsal_id')
         with transaction(self.server.db_path, write=True) as db:
@@ -35,6 +37,11 @@ class PlaybackHandler(JsonHandler):
                 record = holds.freeze_fade(
                     db, rehearsal_id, text(body.get('fade_id'), 'fade_id'),
                     text(body.get('stop_id'), 'stop_id'), output.next_beat,
+                )
+            elif route == '/pause-pair':
+                fade_ids = pair_fade_ids(body.get('fade_ids'))
+                record = pair.accept_pair_pause(
+                    db, rehearsal_id, text(body.get('pause_id'), 'pause_id'), fade_ids,
                 )
             elif route == '/tick':
                 record = output.emit_tick(db, rehearsal_id, integer(body.get('beat'), 'beat', minimum=1))
@@ -48,7 +55,7 @@ class PlaybackHandler(JsonHandler):
             return 200, record.to_wire()
 
     def _get(self, route, query):
-        if route not in ('/stop', '/excerpt', '/read'):
+        if route not in ('/stop', '/pause-pair', '/excerpt', '/read'):
             return unknown_route()
         with transaction(self.server.db_path) as db:
             if route == '/stop':
@@ -57,6 +64,12 @@ class PlaybackHandler(JsonHandler):
                 if receipt is None:
                     raise BusinessError(404, 'STOP_NOT_FOUND', 'Playback has no receipt for this id')
                 return 200, receipt.to_wire()
+            if route == '/pause-pair':
+                pause_id = text(query.get('pause_id'), 'pause_id')
+                record = pair.get_pair_pause(db, pause_id)
+                if record is None:
+                    raise BusinessError(404, 'PAUSE_NOT_FOUND', 'Playback has no pair pause with this id')
+                return 200, record.to_wire()
             if route == '/read':
                 return 200, read_review(db, text(query.get('close_id'), 'close_id')).to_wire()
             rehearsal_id = text(query.get('rehearsal_id'), 'rehearsal_id')
@@ -66,10 +79,20 @@ class PlaybackHandler(JsonHandler):
             return 200, {'rehearsal_id': rehearsal_id, 'frames': [frame.to_wire() for frame in frames]}
 
 
+def pair_fade_ids(raw):
+    if not isinstance(raw, list) or len(raw) != 2:
+        raise BusinessError(400, 'INVALID_INPUT', 'fade_ids must be two fade ids')
+    first, second = (text(item, 'fade_id') for item in raw)
+    if first == second:
+        raise BusinessError(400, 'INVALID_INPUT', 'fade_ids must be two different fades')
+    return (first, second)
+
+
 def serve_playback(db_path, port=0):
     initialize_database(
         db_path, admission.OPENING_SCHEMA, admission.ISSUE_SCHEMA, levels.SCHEMA,
-        holds.SCHEMA, output.SCHEMA, notes.SCHEMA, close.SCHEMA,
+        holds.SCHEMA, holds.SCHEDULED_SCHEMA, output.SCHEMA, notes.SCHEMA,
+        pair.SCHEMA, close.SCHEMA,
     )
     return LocalServer(port, PlaybackHandler, db_path)
 

@@ -4,6 +4,7 @@ from fractions import Fraction
 from planning.curve import contribution_at, decode_fraction, encode_fraction
 from play.admission import list_admitted_fades
 from play.holds import get_hold
+from play.pair import get_rehearsal_pair
 from play.levels import ManualLevel, get_level_for_beat
 
 
@@ -48,13 +49,20 @@ class FrameMix:
 
 
 def mix_beat(db, rehearsal_id, beat):
+    pair = get_rehearsal_pair(db, rehearsal_id)
     contributions = []
     for issue in list_admitted_fades(db, rehearsal_id):
-        hold = get_hold(db, rehearsal_id, issue.fade_id)
-        if hold is not None and hold.beat <= beat:
-            value, source = hold.contribution, hold.provenance()
+        pair_fade = pair is not None and issue.fade_id in pair.fade_ids
+        if pair_fade and pair.covers_window_beat(beat):
+            value, source = pair.value_for(issue.fade_id), {
+                'kind': 'pair_pause', 'pause_id': pair.pause_id,
+            }
         else:
-            value, source = contribution_at(issue.curve, beat), {'kind': 'plan'}
+            hold = get_hold(db, rehearsal_id, issue.fade_id)
+            if hold is not None and hold.beat <= beat:
+                value, source = hold.contribution, hold.provenance()
+            else:
+                value, source = contribution_at(issue.curve, beat), {'kind': 'plan'}
         if value is not None:
             contributions.append(FrameContribution(issue.fade_id, issue.preview_id, value, source))
     manual = get_level_for_beat(db, rehearsal_id, beat)

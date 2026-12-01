@@ -2,6 +2,7 @@ import json
 from dataclasses import dataclass
 
 from play.admission import get_playback_opening
+from play.holds import realize_due
 from play.mix import FrameMix, mix_beat
 from service import BusinessError, encode_json
 
@@ -43,6 +44,7 @@ def emit_tick(db, rehearsal_id, beat):
     expected = next_beat(db, rehearsal_id)
     if beat != expected:
         raise BusinessError(409, 'WRONG_BEAT', f'Expected beat {expected}')
+    realize_due(db, rehearsal_id, beat)
     mix = mix_beat(db, rehearsal_id, beat)
     db.execute(
         'INSERT INTO emitted_frames (rehearsal_id, beat, document) VALUES (?, ?, ?)',
