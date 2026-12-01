@@ -1,0 +1,20 @@
+{
+  "config": {
+    "rehearsal_id": "river",
+    "segments": [
+      {"id": "z", "title": "片头"},
+      {"id": "a", "title": "桥边对白"},
+      {"id": "m", "title": "尾声"}
+    ],
+    "initial_level": 1
+  },
+  "fades": [
+    {"fade_id": "A", "preview": {"rehearsal_id": "river", "start_beat": 1, "end_beat": 5, "start_level": 0, "end_level": 6}},
+    {"fade_id": "B", "preview": {"rehearsal_id": "river", "start_beat": 2, "end_beat": 6, "start_level": 2, "end_level": 6}}
+  ],
+  "adjust": {"rehearsal_id": "river", "level": 2},
+  "stop": {"rehearsal_id": "river", "fade_id": "A", "stop_id": "S1"},
+  "mark": {"rehearsal_id": "river", "beat": 4, "text": "桥边对白可辨"},
+  "excerpt": {"rehearsal_id": "river", "start_beat": 2, "end_beat": 5},
+  "close": {"rehearsal_id": "river", "close_id": "C1"}
+}
